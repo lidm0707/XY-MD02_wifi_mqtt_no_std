@@ -1,3 +1,4 @@
+use alloc::boxed::Box;
 use core::net::{Ipv4Addr, SocketAddrV4};
 
 use embassy_net::tcp::TcpSocket;
@@ -82,11 +83,15 @@ impl MqttClient {
         Self { session, stack }
     }
 
+    fn alloc_tcp_buf<const N: usize>() -> &'static mut [u8; N] {
+        Box::leak(Box::new([0u8; N]))
+    }
+
     pub async fn connect(&mut self) -> ConnectEvent {
         loop {
             let remote = SocketAddrV4::new(BROKER_ADDR, MQTT_PORT);
-            let tcp_rx = mk_static!([u8; TCP_RX_BUF_SIZE], [0u8; TCP_RX_BUF_SIZE]);
-            let tcp_tx = mk_static!([u8; TCP_TX_BUF_SIZE], [0u8; TCP_TX_BUF_SIZE]);
+            let tcp_rx = Self::alloc_tcp_buf::<TCP_RX_BUF_SIZE>();
+            let tcp_tx = Self::alloc_tcp_buf::<TCP_TX_BUF_SIZE>();
             let mut socket = TcpSocket::new(self.stack, tcp_rx, tcp_tx);
             socket.set_timeout(Some(Duration::from_secs(TCP_TIMEOUT_SECS)));
 

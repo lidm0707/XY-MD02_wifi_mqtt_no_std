@@ -1,0 +1,11 @@
+[package]
+edition      = "2024"
+name         = "mockserv_mqtt"
+version      = "0.1.0"
+
+[[bin]]
+name = "mockserv_mqtt"
+path = "./src/main.rs"
+
+[dependencies]
+rumqttd = "0.20"
