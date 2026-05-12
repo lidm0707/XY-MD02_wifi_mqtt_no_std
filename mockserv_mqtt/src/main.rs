@@ -55,7 +55,12 @@ fn main() {
 
     link_tx.subscribe(SUBSCRIBE_TOPIC).expect("subscribe");
 
+    let local_ip = local_ip_address::local_ip()
+        .map(|ip| ip.to_string())
+        .unwrap_or_else(|_| "unknown".to_string());
+
     println!("mock mqtt broker listening on {LISTEN_ADDR}");
+    println!("host IP: {local_ip} (set MQTT_HOST in .cargo/config.toml)");
     println!("subscribed to '{SUBSCRIBE_TOPIC}' — waiting for messages...\n");
 
     loop {
