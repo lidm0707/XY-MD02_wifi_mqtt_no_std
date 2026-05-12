@@ -8,5 +8,6 @@ name = "mockserv_mqtt"
 path = "./src/main.rs"
 
 [dependencies]
-rumqttd = "0.20"
+rumqttc = { version = "0.25", default-features = false, features = ["use-rustls"] }
 local-ip-address = "0.6"
+tokio = { version = "1", features = ["full"] }

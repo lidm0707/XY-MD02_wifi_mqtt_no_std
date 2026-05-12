@@ -25,15 +25,30 @@
 - [x] Suppress `DeviceAck(SubAck)` noise in mock server output
 - [x] `MQTT_HOST` set to correct host LAN IP `192.168.1.122`
 
+## Bug Fix: rumqttd 0.20 drops MQTT v5 connections after publish
+- [x] Replaced `rumqttd` (embedded broker) with `mosquitto` (Docker) + `rumqttc` (subscriber)
+- [x] `rumqttd` 0.20 has a bug where it resets TCP connection after receiving first MQTT v5 PUBLISH
+- [x] `mosquitto` 2.1.2 in Docker is a production-grade broker with full MQTT v5 support
+- [x] `rumqttc` subscriber connects to local mosquitto, subscribes to `#`, prints `[topic] payload`
+- [x] `cargo check` + `cargo clippy` pass
+
 ## Usage
 ```bash
+# Start mosquitto broker (Docker)
+docker run --rm -d --name mosquitto -p 1883:1883 \
+  -v /tmp/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf \
+  eclipse-mosquitto:2
+
+# Start mock subscriber
 cd mini_c3/mockserv_mqtt
 cargo run
+
+# Flash ESP32 (other terminal)
+cd mini_c3 && cargo run
 ```
-Then flash ESP32 with `MQTT_HOST` set to the broker machine's IP.
 
 ## Architecture
-- `rumqttd::Broker` with v5 config
-- Local link (`link_tx`/`link_rx`) for programmatic subscription
-- Broker started on background thread
-- Main thread receives `Notification::Forward` and prints payloads
+- `mosquitto` 2.1.2 in Docker as MQTT v5 broker
+- `rumqttc::AsyncClient` subscriber connects to local mosquitto
+- Wildcard subscription `#` to receive all published messages
+- Prints `[topic] payload` for each received publish
