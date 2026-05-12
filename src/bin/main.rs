@@ -111,6 +111,7 @@ async fn main(spawner: Spawner) -> ! {
 
             let mut payload: Vec<u8, 64> = Vec::new();
             write_sensor_payload(&mut payload, temp, hum);
+            mqtt.ensure_connected().await;
             mqtt.publish(&payload).await;
         } else {
             println!("TIMEOUT");

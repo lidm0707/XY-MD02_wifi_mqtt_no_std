@@ -19,6 +19,12 @@
 - [x] `alloc_tcp_buf()` helper allocates from heap, safe for unlimited reconnects
 - [x] `cargo check` + `cargo clippy` pass
 
+## Bug Fix: MQTT Session Disconnect with No Recovery
+- [x] Add `is_connected()` and `ensure_connected()` to `MqttClient`
+- [x] Main loop calls `ensure_connected()` before each publish — auto-reconnects on drop
+- [x] Suppress `DeviceAck(SubAck)` noise in mock server output
+- [x] `MQTT_HOST` set to correct host LAN IP `192.168.1.122`
+
 ## Usage
 ```bash
 cd mini_c3/mockserv_mqtt

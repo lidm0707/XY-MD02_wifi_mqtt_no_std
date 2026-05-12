@@ -82,7 +82,8 @@ fn main() {
                     .unwrap_or("");
                 println!("client disconnected: code={reason} {detail}");
             }
-            other => println!("{other:?}"),
+            Notification::DeviceAck(_) => {}
+            other => println!("notification: {other:?}"),
         }
     }
 }

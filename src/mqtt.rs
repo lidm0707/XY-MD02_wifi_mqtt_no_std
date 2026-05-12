@@ -87,6 +87,10 @@ impl MqttClient {
         Box::leak(Box::new([0u8; N]))
     }
 
+    pub fn is_connected(&self) -> bool {
+        self.session.is_connected()
+    }
+
     pub async fn connect(&mut self) -> ConnectEvent {
         loop {
             let remote = SocketAddrV4::new(BROKER_ADDR, MQTT_PORT);
@@ -117,6 +121,14 @@ impl MqttClient {
 
             embassy_time::Timer::after(Duration::from_secs(RECONNECT_DELAY_SECS)).await;
         }
+    }
+
+    pub async fn ensure_connected(&mut self) {
+        if self.session.is_connected() {
+            return;
+        }
+        println!("mqtt: disconnected, reconnecting...");
+        self.connect().await;
     }
 
     pub async fn publish(&mut self, payload: &[u8]) {
