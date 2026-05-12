@@ -1,0 +1,71 @@
+[package]
+edition      = "2024"
+name         = "mini_c3"
+rust-version = "1.88"
+version      = "0.1.0"
+
+
+[[bin]]
+name = "mini_c3"
+path = "./src/bin/main.rs"
+test = false
+bench = false
+doctest = false
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+esp-hal = { version = "1.1", features = ["defmt", "esp32c3", "unstable"] }
+
+esp-alloc = { version = "0.10" }
+esp-radio = { version = "0.18", default-features = false, features = [
+    "esp32c3",
+    "wifi",
+    "defmt",
+    "esp-alloc",
+] }
+esp-rtos = { version = "0.3", features = ["esp-radio", "embassy", "defmt", "esp32c3"] }
+
+embassy-executor = "0.10"
+embassy-net = { version = "0.9", features = [
+    "dhcpv4",
+    "medium-ethernet",
+    "tcp",
+    "dns",
+] }
+embassy-time = "0.5"
+
+esp-backtrace = { version = "0.19", features = ["esp32c3", "defmt", "panic-handler"] }
+defmt = "1.0.1"
+esp-bootloader-esp-idf = { version = "0.5", features = ["defmt", "esp32c3"] }
+
+critical-section = "1.2.0"
+esp-println = { version = "0.17", default-features = false, features = [
+    "defmt-espflash",
+    "jtag-serial",
+    "esp32c3",
+    "critical-section",
+] }
+
+heapless = { version = "0.9", features = ["defmt"] }
+rmodbus = { version = "0.12", default-features = false, features = [
+    "heapless",
+    "defmt",
+] }
+static_cell = { version = "2.1" }
+minimq = "0.11.0"
+
+[profile.dev]
+opt-level = "s"
+
+[profile.release]
+codegen-units = 1
+debug = 2
+debug-assertions = false
+incremental = false
+lto = "fat"
+opt-level = "s"
+overflow-checks = false
