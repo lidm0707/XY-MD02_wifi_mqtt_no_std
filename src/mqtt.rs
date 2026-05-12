@@ -28,7 +28,6 @@ const MQTT_TOTAL_BUF_SIZE: usize = MQTT_RX_BUF_SIZE + MQTT_TX_BUF_SIZE;
 const TCP_RX_BUF_SIZE: usize = 1024;
 const TCP_TX_BUF_SIZE: usize = 1024;
 const KEEPALIVE_SECS: u16 = 60;
-const TCP_TIMEOUT_SECS: u64 = 10;
 const RECONNECT_DELAY_SECS: u64 = 5;
 const POLL_DELAY_MS: u64 = 100;
 
@@ -97,7 +96,7 @@ impl MqttClient {
             let tcp_rx = Self::alloc_tcp_buf::<TCP_RX_BUF_SIZE>();
             let tcp_tx = Self::alloc_tcp_buf::<TCP_TX_BUF_SIZE>();
             let mut socket = TcpSocket::new(self.stack, tcp_rx, tcp_tx);
-            socket.set_timeout(Some(Duration::from_secs(TCP_TIMEOUT_SECS)));
+            socket.set_timeout(None);
 
             println!("mqtt: connecting to {}:{}", BROKER_ADDR, MQTT_PORT);
 
@@ -136,10 +135,14 @@ impl MqttClient {
 
         match self.session.publish(publication).await {
             Ok(Some(_)) => println!("mqtt: published to {}", MQTT_TOPIC),
-            Ok(None) => println!("mqtt: published (no ack)"),
+            Ok(None) => println!("mqtt: published (qos0)"),
             Err(e) => println!("mqtt: publish failed: {:?}", e),
         }
 
+        let _ = self.session.drive().await;
+    }
+
+    pub async fn drive(&mut self) {
         let _ = self.session.drive().await;
     }
 

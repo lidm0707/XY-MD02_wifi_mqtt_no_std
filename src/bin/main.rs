@@ -117,8 +117,12 @@ async fn main(spawner: Spawner) -> ! {
             println!("TIMEOUT");
         }
 
-        mqtt.poll().await;
-        delay.delay_millis(SENSOR_POLL_MS);
+        let deadline = embassy_time::Instant::now()
+            + embassy_time::Duration::from_millis(SENSOR_POLL_MS as u64);
+        while embassy_time::Instant::now() < deadline {
+            let _ = mqtt.drive().await;
+            embassy_time::Timer::after(embassy_time::Duration::from_millis(100)).await;
+        }
     }
 }
 

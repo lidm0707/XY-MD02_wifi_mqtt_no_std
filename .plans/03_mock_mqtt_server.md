@@ -47,6 +47,14 @@ cargo run
 cd mini_c3 && cargo run
 ```
 
+## Bug Fix: ConnectionReset every 10 seconds (TCP timeout + blocking delay)
+- [x] Removed `socket.set_timeout(10s)` — timeout caused `embassy_net` TcpSocket read to error when no data arrives during `minimq` `drive()`/`poll()`
+- [x] Root cause: 10s TCP timeout + 2s blocking `delay.delay_millis()` + only one `drive()` call per loop = socket times out, minimq sees `ConnectionReset`, disconnects
+- [x] Mosquitto logs confirmed: client connected OK, then "disconnected: connection closed by client" after exactly 10s (the TCP timeout)
+- [x] Fix: set `socket.set_timeout(None)`, replace blocking delay with `embassy_time::Timer` + periodic `drive()` calls during the 2s wait period
+- [x] Changed "published (no ack)" to "published (qos0)" — QoS 0 never expects an ack, `Ok(None)` is correct
+- [x] `cargo check` + `cargo clippy` + `cargo test` pass
+
 ## Architecture
 - `mosquitto` 2.1.2 in Docker as MQTT v5 broker
 - `rumqttc::AsyncClient` subscriber connects to local mosquitto
