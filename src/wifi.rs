@@ -40,7 +40,7 @@ pub fn init(
     sw_interrupt: SW_INTERRUPT<'static>,
     wifi: WIFI<'static>,
 ) -> WifiResources {
-    esp_alloc::heap_allocator!(size: 72 * 1024);
+    esp_alloc::heap_allocator!(size: 128 * 1024);
 
     let timg0 = TimerGroup::new(timg0);
     let sw_int = SoftwareInterruptControl::new(sw_interrupt);

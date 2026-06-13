@@ -1,9 +1,13 @@
 use alloc::boxed::Box;
+use core::ffi::CStr;
 use core::net::{Ipv4Addr, SocketAddrV4};
 
 use embassy_net::tcp::TcpSocket;
 use embassy_time::Duration;
 use esp_println::println;
+use mbedtls_rs::{
+    Certificate, ClientSessionConfig, Session as TlsSession, SessionConfig, Tls, X509,
+};
 use minimq::{Buffers, ConfigBuilder, ConnectEvent, Publication, QoS, Session};
 
 use crate::wifi::Stack;
@@ -54,7 +58,7 @@ const fn parse_ipv4(s: &str) -> Ipv4Addr {
 const BROKER_ADDR: Ipv4Addr = parse_ipv4(MQTT_HOST);
 
 macro_rules! mk_static {
-    ($t:ty,$val:expr) => {{
+    ($t:ty, $val:expr) => {{
         static STATIC_CELL: static_cell::StaticCell<$t> = static_cell::StaticCell::new();
         #[deny(unused_attributes)]
         let x = STATIC_CELL.uninit().write($val);
@@ -62,13 +66,44 @@ macro_rules! mk_static {
     }};
 }
 
+// PEM-encoded CA certificate from the broker.
+// If your .cer is DER (binary), replace with:
+//   const CA_DER: &[u8] = include_bytes!("../certs/ca.cer");
+//   ... X509::DER(CA_DER)
+const CA_PEM: &CStr = {
+    let pem = concat!(include_str!("../certs/ca.cert.pem"), "\0");
+    match CStr::from_bytes_with_nul(pem.as_bytes()) {
+        Ok(c) => c,
+        Err(_) => panic!("ca.cer contains interior nul"),
+    }
+};
+
+const SERVER_NAME: &CStr = {
+    let name = concat!(env!("MQTT_HOSTNAME"), "\0");
+    match CStr::from_bytes_with_nul(name.as_bytes()) {
+        Ok(c) => c,
+        Err(_) => panic!("MQTT_HOSTNAME contains interior nul"),
+    }
+};
+
+fn tls_client_config() -> ClientSessionConfig<'static> {
+    ClientSessionConfig {
+        ca_chain: Some(Certificate::new(X509::PEM(CA_PEM)).unwrap()),
+        server_name: Some(SERVER_NAME),
+        ..ClientSessionConfig::new()
+    }
+}
+
+type TlsStream = TlsSession<'static, TcpSocket<'static>>;
+
 pub struct MqttClient {
-    session: Session<'static, TcpSocket<'static>>,
+    session: Session<'static, TlsStream>,
     stack: Stack,
+    tls: &'static Tls<'static>,
 }
 
 impl MqttClient {
-    pub fn new(stack: Stack) -> Self {
+    pub fn new(stack: Stack, tls: &'static Tls<'static>) -> Self {
         let mqtt_buf = mk_static!([u8; MQTT_TOTAL_BUF_SIZE], [0u8; MQTT_TOTAL_BUF_SIZE]);
         let buffers = Buffers::split(mqtt_buf, MQTT_RX_BUF_SIZE).expect("mqtt buffer split");
 
@@ -79,7 +114,11 @@ impl MqttClient {
 
         let session = Session::new(config);
 
-        Self { session, stack }
+        Self {
+            session,
+            stack,
+            tls,
+        }
     }
 
     fn alloc_tcp_buf<const N: usize>() -> &'static mut [u8; N] {
@@ -102,8 +141,22 @@ impl MqttClient {
 
             match socket.connect(remote).await {
                 Ok(()) => {
-                    println!("mqtt: tcp connected");
-                    match self.session.connect(socket).await {
+                    println!("mqtt: tcp connected, starting TLS handshake");
+                    let tls_stream = match TlsStream::new(
+                        self.tls.reference(),
+                        socket,
+                        &SessionConfig::Client(tls_client_config()),
+                    ) {
+                        Ok(s) => s,
+                        Err(e) => {
+                            println!("mqtt: tls session setup failed: {:?}", e);
+                            embassy_time::Timer::after(Duration::from_secs(RECONNECT_DELAY_SECS))
+                                .await;
+                            continue;
+                        }
+                    };
+
+                    match self.session.connect(tls_stream).await {
                         Ok(event) => {
                             println!("mqtt: session {:?}", event);
                             return event;

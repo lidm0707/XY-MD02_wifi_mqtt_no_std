@@ -27,6 +27,13 @@ async fn main(spawner: Spawner) -> ! {
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
     let peripherals = esp_hal::init(config);
 
+    let tls = mini_c3::tls::init(
+        peripherals.RNG,
+        peripherals.ADC1,
+        peripherals.SHA,
+        peripherals.RSA,
+    );
+
     let wifi_res = mini_c3::wifi::init(
         peripherals.TIMG0,
         peripherals.SW_INTERRUPT,
@@ -37,7 +44,7 @@ async fn main(spawner: Spawner) -> ! {
 
     mini_c3::wifi::wait_for_ip(stack).await;
 
-    let mut mqtt = mini_c3::mqtt::MqttClient::new(stack);
+    let mut mqtt = mini_c3::mqtt::MqttClient::new(stack, tls);
     mqtt.connect().await;
 
     let delay = Delay::new();
