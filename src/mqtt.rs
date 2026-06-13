@@ -1,4 +1,3 @@
-use alloc::boxed::Box;
 use core::net::{Ipv4Addr, SocketAddrV4};
 
 use embassy_net::tcp::TcpSocket;
@@ -65,12 +64,17 @@ macro_rules! mk_static {
 pub struct MqttClient {
     session: Session<'static, TcpSocket<'static>>,
     stack: Stack,
+    tcp_rx: *mut [u8; TCP_RX_BUF_SIZE],
+    tcp_tx: *mut [u8; TCP_TX_BUF_SIZE],
 }
 
 impl MqttClient {
     pub fn new(stack: Stack) -> Self {
         let mqtt_buf = mk_static!([u8; MQTT_TOTAL_BUF_SIZE], [0u8; MQTT_TOTAL_BUF_SIZE]);
         let buffers = Buffers::split(mqtt_buf, MQTT_RX_BUF_SIZE).expect("mqtt buffer split");
+
+        let tcp_rx = mk_static!([u8; TCP_RX_BUF_SIZE], [0u8; TCP_RX_BUF_SIZE]);
+        let tcp_tx = mk_static!([u8; TCP_TX_BUF_SIZE], [0u8; TCP_TX_BUF_SIZE]);
 
         let config = ConfigBuilder::new(buffers)
             .client_id(MQTT_CLIENT_ID)
@@ -79,11 +83,12 @@ impl MqttClient {
 
         let session = Session::new(config);
 
-        Self { session, stack }
-    }
-
-    fn alloc_tcp_buf<const N: usize>() -> &'static mut [u8; N] {
-        Box::leak(Box::new([0u8; N]))
+        Self {
+            session,
+            stack,
+            tcp_rx: tcp_rx as *mut _,
+            tcp_tx: tcp_tx as *mut _,
+        }
     }
 
     pub fn is_connected(&self) -> bool {
@@ -93,8 +98,11 @@ impl MqttClient {
     pub async fn connect(&mut self) -> ConnectEvent {
         loop {
             let remote = SocketAddrV4::new(BROKER_ADDR, MQTT_PORT);
-            let tcp_rx = Self::alloc_tcp_buf::<TCP_RX_BUF_SIZE>();
-            let tcp_tx = Self::alloc_tcp_buf::<TCP_TX_BUF_SIZE>();
+
+            // SAFETY: Only called when session is disconnected, meaning the previous
+            // TcpSocket was dropped and its buffer borrows are released.
+            let tcp_rx: &'static mut [u8; TCP_RX_BUF_SIZE] = unsafe { &mut *self.tcp_rx };
+            let tcp_tx: &'static mut [u8; TCP_TX_BUF_SIZE] = unsafe { &mut *self.tcp_tx };
             let mut socket = TcpSocket::new(self.stack, tcp_rx, tcp_tx);
             socket.set_timeout(None);
 
@@ -147,7 +155,11 @@ impl MqttClient {
     }
 
     pub async fn poll(&mut self) {
-        let _ = self.session.poll().await;
+        embassy_futures::select::select(
+            self.session.poll(),
+            embassy_time::Timer::after(Duration::from_millis(POLL_DELAY_MS)),
+        )
+        .await;
     }
 
     pub async fn wait_connected(&mut self) {

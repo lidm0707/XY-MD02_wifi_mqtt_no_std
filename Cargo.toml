@@ -30,6 +30,7 @@ esp-radio = { version = "0.18", default-features = false, features = [
 esp-rtos = { version = "0.3", features = ["esp-radio", "embassy", "defmt", "esp32c3"] }
 
 embassy-executor = "0.10"
+embassy-futures = "0.1"
 embassy-net = { version = "0.9", features = [
     "dhcpv4",
     "medium-ethernet",
