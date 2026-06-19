@@ -29,6 +29,8 @@ const TCP_TX_BUF_SIZE: usize = 1024;
 const KEEPALIVE_SECS: u16 = 60;
 const RECONNECT_DELAY_SECS: u64 = 5;
 const POLL_DELAY_MS: u64 = 100;
+const PUBLISH_MAX_RETRIES: usize = 3;
+const TCP_TIMEOUT_SECS: u64 = 30;
 
 const fn parse_ipv4(s: &str) -> Ipv4Addr {
     let bytes = s.as_bytes();
@@ -104,7 +106,7 @@ impl MqttClient {
             let tcp_rx: &'static mut [u8; TCP_RX_BUF_SIZE] = unsafe { &mut *self.tcp_rx };
             let tcp_tx: &'static mut [u8; TCP_TX_BUF_SIZE] = unsafe { &mut *self.tcp_tx };
             let mut socket = TcpSocket::new(self.stack, tcp_rx, tcp_tx);
-            socket.set_timeout(None);
+            socket.set_timeout(Some(Duration::from_secs(TCP_TIMEOUT_SECS)));
 
             println!("mqtt: connecting to {}:{}", BROKER_ADDR, MQTT_PORT);
 
@@ -139,15 +141,40 @@ impl MqttClient {
     }
 
     pub async fn publish(&mut self, payload: &[u8]) {
-        let publication = Publication::new(MQTT_TOPIC, payload).qos(QoS::AtMostOnce);
+        for attempt in 0..PUBLISH_MAX_RETRIES {
+            self.ensure_connected().await;
 
-        match self.session.publish(publication).await {
-            Ok(Some(_)) => println!("mqtt: published to {}", MQTT_TOPIC),
-            Ok(None) => println!("mqtt: published (qos0)"),
-            Err(e) => println!("mqtt: publish failed: {:?}", e),
+            let publication = Publication::new(MQTT_TOPIC, payload).qos(QoS::AtMostOnce);
+            if let Err(e) = self.session.publish(publication).await {
+                println!(
+                    "mqtt: publish queue failed ({}/{}): {:?}",
+                    attempt + 1,
+                    PUBLISH_MAX_RETRIES,
+                    e
+                );
+                continue;
+            }
+
+            match self.session.drive().await {
+                Ok(_) => {
+                    println!("mqtt: published ({}/{})", attempt + 1, PUBLISH_MAX_RETRIES);
+                    return;
+                }
+                Err(e) => {
+                    println!(
+                        "mqtt: drive failed ({}/{}): {:?}",
+                        attempt + 1,
+                        PUBLISH_MAX_RETRIES,
+                        e
+                    );
+                }
+            }
         }
 
-        let _ = self.session.drive().await;
+        println!(
+            "mqtt: publish gave up after {} attempts",
+            PUBLISH_MAX_RETRIES
+        );
     }
 
     pub async fn drive(&mut self) {

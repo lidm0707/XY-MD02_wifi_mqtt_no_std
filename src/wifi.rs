@@ -159,6 +159,7 @@ pub async fn wait_for_ip(stack: Stack) -> Ipv4Addr {
             println!("wifi: got IP: {}", config.address);
             return config.address.address();
         }
+
         Timer::after(Duration::from_millis(500)).await;
     }
 }
