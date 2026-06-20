@@ -83,7 +83,9 @@ async fn main(spawner: Spawner) -> ! {
         let deadline =
             embassy_time::Instant::now() + embassy_time::Duration::from_millis(SENSOR_POLL_MS);
         while embassy_time::Instant::now() < deadline {
-            mqtt.poll().await;
+            let remaining = deadline - embassy_time::Instant::now();
+            embassy_time::Timer::after(remaining.min(embassy_time::Duration::from_secs(30))).await;
+            let _ = mqtt.drive().await;
         }
     }
 }

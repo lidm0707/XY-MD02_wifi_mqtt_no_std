@@ -31,6 +31,7 @@ const RECONNECT_DELAY_SECS: u64 = 5;
 const POLL_DELAY_MS: u64 = 100;
 const PUBLISH_MAX_RETRIES: usize = 3;
 const TCP_TIMEOUT_SECS: u64 = 30;
+const HEAP_LOG_INTERVAL_SECS: u64 = 60;
 
 const fn parse_ipv4(s: &str) -> Ipv4Addr {
     let bytes = s.as_bytes();
@@ -68,6 +69,8 @@ pub struct MqttClient {
     stack: Stack,
     tcp_rx: *mut [u8; TCP_RX_BUF_SIZE],
     tcp_tx: *mut [u8; TCP_TX_BUF_SIZE],
+    reconnect_count: usize,
+    last_heap_log: embassy_time::Instant,
 }
 
 impl MqttClient {
@@ -90,6 +93,8 @@ impl MqttClient {
             stack,
             tcp_rx: tcp_rx as *mut _,
             tcp_tx: tcp_tx as *mut _,
+            reconnect_count: 0,
+            last_heap_log: embassy_time::Instant::now(),
         }
     }
 
@@ -98,31 +103,34 @@ impl MqttClient {
     }
 
     pub async fn connect(&mut self) -> ConnectEvent {
+        self.reconnect_count += 1;
+        println!(
+            "mqtt: reconnect #{} to {}:{}",
+            self.reconnect_count, BROKER_ADDR, MQTT_PORT
+        );
+        self.log_heap_if_due();
         loop {
             let remote = SocketAddrV4::new(BROKER_ADDR, MQTT_PORT);
 
-            // SAFETY: Only called when session is disconnected, meaning the previous
-            // TcpSocket was dropped and its buffer borrows are released.
+            // SAFETY: minimq 0.11 drops the TcpSocket on disconnect (handle_disconnect →
+            // self.connection = None), releasing the &'static mut buffer borrows before
+            // we recreate one. The assert below verifies this invariant at runtime.
+            assert!(!self.session.is_connected(), "socket not dropped by minimq");
             let tcp_rx: &'static mut [u8; TCP_RX_BUF_SIZE] = unsafe { &mut *self.tcp_rx };
             let tcp_tx: &'static mut [u8; TCP_TX_BUF_SIZE] = unsafe { &mut *self.tcp_tx };
             let mut socket = TcpSocket::new(self.stack, tcp_rx, tcp_tx);
             socket.set_timeout(Some(Duration::from_secs(TCP_TIMEOUT_SECS)));
 
-            println!("mqtt: connecting to {}:{}", BROKER_ADDR, MQTT_PORT);
-
             match socket.connect(remote).await {
-                Ok(()) => {
-                    println!("mqtt: tcp connected");
-                    match self.session.connect(socket).await {
-                        Ok(event) => {
-                            println!("mqtt: session {:?}", event);
-                            return event;
-                        }
-                        Err(e) => {
-                            println!("mqtt: session connect failed: {:?}", e);
-                        }
+                Ok(()) => match self.session.connect(socket).await {
+                    Ok(event) => {
+                        println!("mqtt: session {:?}", event);
+                        return event;
                     }
-                }
+                    Err(e) => {
+                        println!("mqtt: session connect failed: {:?}", e);
+                    }
+                },
                 Err(e) => {
                     println!("mqtt: tcp connect failed: {:?}", e);
                 }
@@ -142,33 +150,32 @@ impl MqttClient {
 
     pub async fn publish(&mut self, payload: &[u8]) {
         for attempt in 0..PUBLISH_MAX_RETRIES {
-            self.ensure_connected().await;
-
             let publication = Publication::new(MQTT_TOPIC, payload).qos(QoS::AtMostOnce);
-            if let Err(e) = self.session.publish(publication).await {
-                println!(
-                    "mqtt: publish queue failed ({}/{}): {:?}",
-                    attempt + 1,
-                    PUBLISH_MAX_RETRIES,
-                    e
-                );
-                continue;
-            }
-
-            match self.session.drive().await {
-                Ok(_) => {
-                    println!("mqtt: published ({}/{})", attempt + 1, PUBLISH_MAX_RETRIES);
-                    return;
-                }
+            match self.session.publish(publication).await {
+                Ok(_) => match self.session.drive().await {
+                    Ok(_) => {
+                        println!("mqtt: published ({}/{})", attempt + 1, PUBLISH_MAX_RETRIES);
+                        return;
+                    }
+                    Err(e) => {
+                        println!(
+                            "mqtt: drive failed ({}/{}): {:?}",
+                            attempt + 1,
+                            PUBLISH_MAX_RETRIES,
+                            e
+                        );
+                    }
+                },
                 Err(e) => {
                     println!(
-                        "mqtt: drive failed ({}/{}): {:?}",
+                        "mqtt: publish queue failed ({}/{}): {:?}",
                         attempt + 1,
                         PUBLISH_MAX_RETRIES,
                         e
                     );
                 }
             }
+            self.ensure_connected().await;
         }
 
         println!(
@@ -177,16 +184,24 @@ impl MqttClient {
         );
     }
 
-    pub async fn drive(&mut self) {
-        let _ = self.session.drive().await;
-    }
-
     pub async fn poll(&mut self) {
         embassy_futures::select::select(
             self.session.poll(),
             embassy_time::Timer::after(Duration::from_millis(POLL_DELAY_MS)),
         )
         .await;
+    }
+
+    pub async fn drive(&mut self) {
+        let _ = self.session.drive().await;
+        self.log_heap_if_due();
+    }
+
+    fn log_heap_if_due(&mut self) {
+        if self.last_heap_log.elapsed() >= Duration::from_secs(HEAP_LOG_INTERVAL_SECS) {
+            println!("mqtt: heap free {} bytes", esp_alloc::HEAP.free());
+            self.last_heap_log = embassy_time::Instant::now();
+        }
     }
 
     pub async fn wait_connected(&mut self) {
