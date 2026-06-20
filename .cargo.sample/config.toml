@@ -6,7 +6,7 @@ DEFMT_LOG="info"
 SSID = ""
 PASSWORD = ""
 MQTT_HOST = "192.168.1.100"
-MQTT_PORT = "1883"
+MQTT_PORT = "1884"
 MQTT_CLIENT_ID = "mini_c3"
 MQTT_TOPIC = "mini_c3/sensor"
 
