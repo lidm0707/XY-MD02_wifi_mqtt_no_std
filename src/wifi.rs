@@ -2,6 +2,7 @@ use core::net::Ipv4Addr;
 
 use embassy_executor::Spawner;
 use embassy_net::{Runner, StackResources};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Duration, Timer};
 use esp_hal::{
     interrupt::software::SoftwareInterruptControl,
@@ -85,6 +86,13 @@ const SCAN_MAX_RESULTS: usize = 10;
 const SCAN_RETRY_MS: u64 = 5000;
 const RECONNECT_DELAY_MS: u64 = 1000;
 
+static FORCE_RENEW: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+pub fn request_renew() {
+    println!("wifi: renew requested");
+    FORCE_RENEW.signal(());
+}
+
 #[embassy_executor::task]
 async fn connection_task(mut controller: WifiController<'static>) {
     println!("wifi: start connection task");
@@ -130,9 +138,25 @@ async fn connection_task(mut controller: WifiController<'static>) {
             }
         }
 
-        match controller.wait_for_disconnect_async().await {
-            Ok(info) => println!("wifi: disconnected: {:?}", info.reason),
-            Err(e) => println!("wifi: disconnect error: {e:?}"),
+        FORCE_RENEW.reset();
+
+        match embassy_futures::select::select(
+            controller.wait_for_disconnect_async(),
+            FORCE_RENEW.wait(),
+        )
+        .await
+        {
+            embassy_futures::select::Either::First(result) => match result {
+                Ok(info) => println!("wifi: disconnected: {:?}", info.reason),
+                Err(e) => println!("wifi: disconnect error: {e:?}"),
+            },
+            embassy_futures::select::Either::Second(_) => {
+                println!("wifi: forced renew, disconnecting...");
+                match controller.disconnect_async().await {
+                    Ok(info) => println!("wifi: disconnected: {:?}", info.reason),
+                    Err(e) => println!("wifi: forced disconnect error: {e:?}"),
+                }
+            }
         }
 
         Timer::after(Duration::from_millis(RECONNECT_DELAY_MS)).await;

@@ -31,6 +31,7 @@ esp-rtos = { version = "0.3", features = ["esp-radio", "embassy", "defmt", "esp3
 
 embassy-executor = "0.10"
 embassy-futures = "0.1"
+embassy-sync = { version = "0.8", features = ["defmt"] }
 embassy-net = { version = "0.9", features = [
     "dhcpv4",
     "medium-ethernet",

@@ -30,6 +30,7 @@ const KEEPALIVE_SECS: u16 = 60;
 const RECONNECT_DELAY_SECS: u64 = 5;
 const POLL_DELAY_MS: u64 = 100;
 const PUBLISH_MAX_RETRIES: usize = 3;
+const PUBLISH_BACKOFF_SECS: u64 = 10;
 const TCP_TIMEOUT_SECS: u64 = 30;
 
 const fn parse_ipv4(s: &str) -> Ipv4Addr {
@@ -172,9 +173,12 @@ impl MqttClient {
         }
 
         println!(
-            "mqtt: publish gave up after {} attempts",
+            "mqtt: publish gave up after {} attempts, renewing wifi",
             PUBLISH_MAX_RETRIES
         );
+
+        crate::wifi::request_renew();
+        embassy_time::Timer::after(Duration::from_secs(PUBLISH_BACKOFF_SECS)).await;
     }
 
     pub async fn drive(&mut self) {
